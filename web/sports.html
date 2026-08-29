@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d1117" />
+  <title>TV Automation — สกอร์บอร์ด</title>
+  <link rel="stylesheet" href="styles.css?v=15" />
+  <script src="obs-ws.js"></script>
+</head>
+<body>
+
+  <div id="setup" class="overlay">
+    <div class="setup-card">
+      <h1>TV&nbsp;Automation</h1>
+      <p class="subtitle">Connect to OBS WebSocket v5</p>
+
+      <label for="host">Host / IP Address</label>
+      <input id="host" type="text" inputmode="decimal" placeholder="192.168.1.100" autocomplete="off" />
+
+      <label for="port">Port</label>
+      <input id="port" type="text" inputmode="numeric" placeholder="4455" value="4455" autocomplete="off" />
+
+      <label for="password">Password</label>
+      <input id="password" type="password" placeholder="(leave blank if none)" autocomplete="off" />
+
+      <label class="checkbox">
+        <input id="remember" type="checkbox" checked />
+        <span>Remember on this device</span>
+      </label>
+
+      <button id="connectBtn" class="btn-primary">Connect</button>
+      <div id="setupStatus" class="status-line" role="status"></div>
+    </div>
+  </div>
+
+  <div id="app" class="hidden">
+    <header id="topbar">
+      <div class="brand">TV AUTOMATION</div>
+      <nav class="tabs">
+        <a class="tab" href="index.html">📅 ผังรายการ</a>
+        <a class="tab" href="ads.html">📢 โฆษณา</a>
+        <a class="tab" href="news.html">📰 เล่าข่าว</a>
+        <a class="tab" href="graphics.html">🎨 กราฟิก</a>
+        <a class="tab active" href="sports.html">🏆 สกอร์บอร์ด</a>
+        <a class="tab" href="var.html">🎞 VAR</a>
+        <a class="tab" href="sound.html">🔊 เสียง</a>
+        <a class="tab" href="tournament.html">🏆 ทัวร์นาเมนต์</a>
+        <a class="tab" href="labels.html">🏷 ป้าย &amp; อิโมจิ</a>
+        <a class="tab" href="custom.html">🧩 กราฟิก HTML</a>
+      </nav>
+      <button id="saveBtn" class="btn-save">💾 บันทึกระบบ</button>
+    </header>
+
+    <main class="layout">
+      <section class="main-panel">
+
+        <!-- ============ TEAM INFO ============ -->
+        <div class="gfx-card">
+          <h3 class="gfx-title">ข้อมูลทีม</h3>
+          <div class="team-grid">
+            <div class="team-box team-box-a">
+              <div class="team-box-title">ทีม A [เจ้าบ้าน]</div>
+              <div class="gfx-row">
+                <button id="logoBtnA" class="team-logo-btn" type="button">🛡</button>
+                <input id="nameA" type="text" class="gfx-text" placeholder="ชื่อทีมเจ้าบ้าน" />
+              </div>
+              <div class="gfx-row">
+                <input id="colorA" type="color" value="#dc2626" />
+                <input id="logoFileA" type="file" accept="image/*" class="gfx-file" />
+              </div>
+            </div>
+
+            <div class="team-box team-box-b">
+              <div class="team-box-title">ทีม B [ทีมเยือน]</div>
+              <div class="gfx-row">
+                <button id="logoBtnB" class="team-logo-btn" type="button">🛡</button>
+                <input id="nameB" type="text" class="gfx-text" placeholder="ชื่อทีมเยือน" />
+              </div>
+              <div class="gfx-row">
+                <input id="colorB" type="color" value="#1e3a8a" />
+                <input id="logoFileB" type="file" accept="image/*" class="gfx-file" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ============ DISPLAY SETTINGS ============ -->
+        <div class="gfx-card">
+          <h3 class="gfx-title">ตั้งค่าหน้าจอแสดงผล</h3>
+          <div class="gfx-row">
+            <label>ชื่อรายการแข่งขัน:</label>
+            <input id="sbTitleInput" type="text" class="gfx-text" placeholder="การแข่งขัน…" />
+          </div>
+          <div class="gfx-row">
+            <label>สีพื้นหลัง:</label><input id="bgColor" type="color" value="#4c1d95" />
+            <label>สีรอง (จุดเด่น):</label><input id="accentColor" type="color" value="#1e3a8a" />
+            <label>สีข้อความ:</label><input id="textColor" type="color" value="#facc15" />
+          </div>
+          <div class="gfx-row">
+            <label>ขนาดป้าย (Scale): <span id="scaleVal">1.00</span>x</label>
+            <input id="sbScale" type="range" min="0.5" max="2.5" step="0.05" value="1" class="gfx-slider" />
+          </div>
+          <div class="gfx-row">
+            <label>ตำแหน่ง (ซ้าย-ขวา): <span id="posVal">50</span>%</label>
+            <input id="sbPosX" type="range" min="0" max="100" step="1" value="50" class="gfx-slider" />
+          </div>
+          <div class="gfx-row">
+            <label>ขนาดป้ายจุดโทษ: <span id="penScaleVal">2.00</span>x</label>
+            <input id="penaltyScale" type="range" min="0.5" max="3" step="0.05" value="2" class="gfx-slider" />
+          </div>
+          <div class="gfx-row">
+            <label class="checkbox"><input id="showTime" type="checkbox" checked /><span>แสดงเวลา</span></label>
+            <label class="checkbox"><input id="showPenalty" type="checkbox" /><span>แสดงจุดโทษ</span></label>
+            <label class="checkbox"><input id="showFouls" type="checkbox" checked /><span>แสดงฟาล์ว</span></label>
+          </div>
+          <div class="gfx-row">
+            <button id="sbShow" class="btn-go">▶ ขึ้นจอ (แถบคะแนน)</button>
+            <button id="sbHide" class="btn-stop">✕ ปิด</button>
+            <button id="sbReset" class="btn-ghost btn-refresh">↺ คืนค่าเริ่มต้น</button>
+          </div>
+        </div>
+
+        <!-- ============ VERSUS CARD ============ -->
+        <div class="gfx-card">
+          <h3 class="gfx-title">⚔️ หน้าจอ VS (ก่อนเริ่มแข่ง)</h3>
+          <p class="news-sub" style="margin-bottom:10px">เต็มจอ ใช้ชื่อ/โลโก้/สีทีมด้านบน — เหมาะกับช่วงก่อนเริ่มแข่ง</p>
+          <div class="gfx-row">
+            <label>ข้อความรอง:</label>
+            <input id="vsSubtitleInput" type="text" class="gfx-text" placeholder="เช่น รอบชิงชนะเลิศ · สนามกีฬากลาง" />
+          </div>
+          <div class="gfx-row">
+            <button id="vsShow" class="btn-go">▶ ขึ้นจอ VS</button>
+            <button id="vsHide" class="btn-stop">✕ ปิด VS</button>
+          </div>
+        </div>
+
+        <!-- ============ SPORT TABS ============ -->
+        <div class="gfx-card">
+          <div class="sport-tabs">
+            <button class="sport-tab active" data-sport="football">⚽ ฟุตบอล / ฟุตซอล</button>
+            <button class="sport-tab" data-sport="basketball">🏀 บาสเกตบอล</button>
+            <button class="sport-tab" data-sport="volleyball">🏐 วอลเลย์บอล</button>
+            <button class="sport-tab" data-sport="robot">🤖 หุ่นยนต์</button>
+          </div>
+
+          <!-- robot match: number + retry, scoring uses bigger steps -->
+          <div class="sport-only" data-sport="robot">
+            <div class="gfx-row">
+              <label>แมตช์ที่:</label>
+              <input id="matchNo" type="number" min="1" max="999" value="1" class="gfx-num" />
+              <button id="matchNext" class="btn-blue">แมตช์ถัดไป →</button>
+              <button class="btn-stop preset-btn" data-preset="01:00">1 นาที</button>
+              <button class="btn-stop preset-btn" data-preset="02:00">2 นาที</button>
+              <button class="btn-stop preset-btn" data-preset="03:00">3 นาที</button>
+            </div>
+          </div>
+
+          <!-- clock (shared by football + basketball) -->
+          <div class="gfx-row sport-only" data-sport="football basketball robot">
+            <div class="big-clock" id="clockDisplay">00:00</div>
+            <button id="clockToggle" class="btn-blue">เริ่ม / หยุด</button>
+            <button class="btn-stop preset-btn" data-preset="reset-up">รีเซ็ต (นับขึ้น)</button>
+            <button class="btn-stop preset-btn sport-only" data-sport="football" data-preset="20:00">20 นาที (ลง)</button>
+            <button class="btn-stop preset-btn sport-only" data-sport="basketball" data-preset="10:00">10 นาที</button>
+            <button class="btn-stop preset-btn sport-only" data-sport="basketball" data-preset="12:00">12 นาที</button>
+          </div>
+          <div class="gfx-row sport-only" data-sport="football basketball robot">
+            <label>ตั้งเวลา:</label>
+            <input id="setMin" type="number" min="0" max="99" placeholder="นาที" class="gfx-num" />
+            <span>:</span>
+            <input id="setSec" type="number" min="0" max="59" placeholder="วิ" class="gfx-num" />
+            <button id="setCountUp" class="btn-go">นับขึ้น</button>
+            <button id="setCountDown" class="btn-stop">นับลง</button>
+          </div>
+
+          <!-- shot clock (basketball only) -->
+          <div class="gfx-row sport-only" data-sport="basketball">
+            <div class="big-clock shot" id="shotDisplay">0</div>
+            <button id="shotToggle" class="btn-blue">เริ่ม/หยุด 24s</button>
+            <button class="btn-stop shot-preset" data-shot="24">24 วิ</button>
+            <button class="btn-stop shot-preset" data-shot="14">14 วิ</button>
+          </div>
+
+          <!-- volleyball set controls -->
+          <div class="sport-only" data-sport="volleyball">
+            <div class="gfx-row">
+              <label>เซ็ตปัจจุบัน:</label><b id="setNo">1</b>
+              <button id="serveA" class="btn-ghost serve-btn">🏐 ทีม A เสิร์ฟ</button>
+              <button id="serveB" class="btn-ghost serve-btn">🏐 ทีม B เสิร์ฟ</button>
+              <button id="serveClear" class="btn-ghost">ล้าง</button>
+            </div>
+            <div class="gfx-row" id="setHistory"></div>
+          </div>
+
+          <!-- score -->
+          <div class="score-grid">
+            <div class="score-box">
+              <div class="score-num" id="scoreADisplay">0</div>
+              <div class="score-btns">
+                <button class="btn-go" data-score="A:1">+1</button>
+                <button class="btn-go sport-only" data-sport="basketball" data-score="A:2">+2</button>
+                <button class="btn-go sport-only" data-sport="basketball" data-score="A:3">+3</button>
+                <button class="btn-go sport-only" data-sport="robot" data-score="A:5">+5</button>
+                <button class="btn-go sport-only" data-sport="robot" data-score="A:10">+10</button>
+                <button class="btn-stop" data-score="A:-1">-1</button>
+              </div>
+            </div>
+            <div class="score-box">
+              <div class="score-num" id="scoreBDisplay">0</div>
+              <div class="score-btns">
+                <button class="btn-go" data-score="B:1">+1</button>
+                <button class="btn-go sport-only" data-sport="basketball" data-score="B:2">+2</button>
+                <button class="btn-go sport-only" data-sport="basketball" data-score="B:3">+3</button>
+                <button class="btn-go sport-only" data-sport="robot" data-score="B:5">+5</button>
+                <button class="btn-go sport-only" data-sport="robot" data-score="B:10">+10</button>
+                <button class="btn-stop" data-score="B:-1">-1</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- fouls -->
+          <div class="score-grid sport-only" data-sport="football basketball">
+            <div class="foul-box">
+              <span>ฟาล์ว (ทีม A): <b id="foulADisplay">0</b></span>
+              <button class="btn-ghost" data-foul="A:1">ฟาล์ว +1</button>
+              <button class="btn-ghost" data-foul="A:-1">-1</button>
+            </div>
+            <div class="foul-box">
+              <span>ฟาล์ว (ทีม B): <b id="foulBDisplay">0</b></span>
+              <button class="btn-ghost" data-foul="B:1">ฟาล์ว +1</button>
+              <button class="btn-ghost" data-foul="B:-1">-1</button>
+            </div>
+          </div>
+
+          <!-- retry count for robot matches (same counters as fouls, shown as RETRY) -->
+          <div class="score-grid sport-only" data-sport="robot">
+            <div class="foul-box">
+              <span>รีทราย (ทีม A): <b id="retryADisplay">0</b></span>
+              <button class="btn-ghost" data-foul="A:1">รีทราย +1</button>
+              <button class="btn-ghost" data-foul="A:-1">-1</button>
+            </div>
+            <div class="foul-box">
+              <span>รีทราย (ทีม B): <b id="retryBDisplay">0</b></span>
+              <button class="btn-ghost" data-foul="B:1">รีทราย +1</button>
+              <button class="btn-ghost" data-foul="B:-1">-1</button>
+            </div>
+          </div>
+
+          <!-- penalty shootout (football) -->
+          <div class="sport-only" data-sport="football">
+            <div class="score-grid">
+              <div class="foul-box">
+                <span>จุดโทษ (A): <b id="penADisplay">—</b></span>
+                <button class="btn-blue" data-pen="A:goal">⚽ เข้า</button>
+                <button class="btn-orange" data-pen="A:miss">✕ พลาด</button>
+              </div>
+              <div class="foul-box">
+                <span>จุดโทษ (B): <b id="penBDisplay">—</b></span>
+                <button class="btn-blue" data-pen="B:goal">⚽ เข้า</button>
+                <button class="btn-orange" data-pen="B:miss">✕ พลาด</button>
+              </div>
+            </div>
+            <div class="gfx-row">
+              <button id="penClear" class="btn-stop" style="width:100%">ล้างข้อมูลจุดโทษ</button>
+            </div>
+          </div>
+
+          <div class="gfx-row">
+            <button id="matchClear" class="btn-stop" style="width:100%">🧹 ล้างคะแนน/ฟาล์วทั้งหมด</button>
+          </div>
+        </div>
+
+      </section>
+
+      <aside class="sidebar">
+        <div class="clock" id="clock">--:--:--</div>
+
+        <button id="liveIndicator" class="tile tile-status" data-state="off">
+          <span class="tile-icon">●</span>
+          <span class="tile-label" id="liveLabel">ไม่ได้ออกอากาศ (Offline)</span>
+        </button>
+
+        <button id="streamBtn" class="tile tile-broadcast" data-state="off">
+          <span class="tile-label" id="streamLabel">🔴 เริ่มออกอากาศ (กดค้าง)</span>
+        </button>
+        <button id="recordBtn" class="tile tile-record" data-state="off">
+          <span class="tile-label" id="recordLabel">⏺ อัดวิดีโอ (กดค้าง)</span>
+        </button>
+
+        <button id="btnNews" class="tile tile-action tile-green">
+          📋 ตัดเข้าฉากเล่าข่าว
+        </button>
+        <button id="btnCamera" class="tile tile-action tile-blue">
+          📹 ตัดเข้าฉากกล้องสด
+        </button>
+        <button id="btnAd" class="tile tile-action tile-yellow">
+          🎬 ตัดเข้าโฆษณาเดี๋ยวนี้
+        </button>
+        <button id="studioBtn" class="tile tile-setup" data-state="off">🎬 Studio Mode: ปิด</button>
+        <div id="studioBox" class="panel-box hidden">
+          <div class="panel-box-title">พรีวิวก่อนออกอากาศ</div>
+          <select id="previewScene" class="studio-select"></select>
+          <button id="takeBtn" class="tile tile-take">▶ TAKE</button>
+        </div>
+        <button id="vcamBtn" class="tile tile-setup" data-state="off">📷 Virtual Cam: ปิด</button>
+
+        <button id="btnSceneSetup" class="tile tile-setup">⚙️ ตั้งค่าฉาก</button>
+        <button id="btnRefreshOverlay" class="tile tile-setup">🔄 รีเฟรช Overlay ใน OBS</button>
+
+        <div class="panel-box adbreak-box hidden" id="adbreakBox">
+          <div class="panel-box-title adbreak">โฆษณาจะจบในอีก</div>
+          <div class="adbreak-time" id="adbreakTime">00:00</div>
+          <div class="adbreak-label" id="adbreakLabel"></div>
+        </div>
+
+        <div class="panel-box">
+          <div class="panel-box-title live-now">LIVE NOW</div>
+          <div class="live-now-line" id="liveNowLine">— ยังไม่เชื่อมต่อ —</div>
+          <div class="live-now-progress"><div class="live-now-fill" id="liveNowFill"></div></div>
+          <div class="live-now-time" id="liveNowTime">--:-- / --:--</div>
+        </div>
+
+        <div class="panel-box logs-box">
+          <div class="panel-box-title">SYSTEM LOGS</div>
+          <div class="logs" id="logs"></div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div id="sceneSetupModal" class="overlay hidden">
+    <div class="setup-card">
+      <h1>ตั้งค่าฉาก</h1>
+      <p class="subtitle">เลือกฉาก OBS จริงให้ตรงกับปุ่มแต่ละอัน</p>
+
+      <label for="mapNews">📋 ปุ่มเล่าข่าว</label>
+      <select id="mapNews"></select>
+
+      <label for="mapCamera">📹 ปุ่มกล้องสด</label>
+      <select id="mapCamera"></select>
+
+      <label for="mapAd">🎬 ปุ่มโฆษณา</label>
+      <select id="mapAd"></select>
+
+
+      <label for="transitionSelect">🎞 การเปลี่ยนฉาก</label>
+      <select id="transitionSelect"></select>
+
+      <label for="transitionMs">ระยะเวลา (มิลลิวินาที)</label>
+      <input id="transitionMs" type="number" min="0" max="5000" step="50" value="300" />
+
+      <button id="saveSceneMap" class="btn-primary">บันทึก</button>
+      <button id="closeSceneSetup" class="btn-ghost">ปิด</button>
+    </div>
+  </div>
+
+  <div id="reconnPill" class="reconn-pill hidden">⟳ OBS หลุด — กำลังเชื่อมต่อใหม่…</div>
+  <div id="toast" class="toast hidden"></div>
+  <script src="shell.js?v=9"></script>
+  <script src="app-sports.js?v=6"></script>
+</body>
+</html>

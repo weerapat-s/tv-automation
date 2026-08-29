@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8" />
+<title>Custom graphic template</title>
+<!--
+  ============================================================
+  TEMPLATE สำหรับทำกราฟิกเอง (Custom graphic)
+  ============================================================
+
+  วิธีใช้
+  1. ก็อปไฟล์นี้ ตั้งชื่อใหม่ เช่น myscore.html แล้ววางไว้ในโฟลเดอร์นี้
+       C:\Users\weerapat\tv-automation\web\custom\
+     (ชื่อที่ขึ้นต้นด้วย _ จะไม่โผล่ในรายการหน้าคุม — ไฟล์นี้เลยไม่โผล่)
+  2. เปิดหน้าคุม แท็บ "🧩 กราฟิก HTML" กด 🔄 แล้วจะเห็นไฟล์
+  3. กด "เพิ่มเข้า OBS" ระบบสร้าง Browser Source ขนาด 1920x1080 ให้เอง
+     แล้วกด "โชว์ / ซ่อน" ได้จากหน้าคุมและจากไอแพด
+
+  เขียนอะไรก็ได้ตามใจ — HTML/CSS/JS ธรรมดา ไม่ต้อง build
+  ข้อกำหนดเดียว: พื้นหลังต้องโปร่ง (background: transparent) ถ้าจะซ้อนบนวิดีโอ
+
+  ------------------------------------------------------------
+  ถ้าอยากให้กราฟิกอ่านค่าสดจากระบบ (ชื่อ/คะแนน/ticker ฯลฯ)
+  ------------------------------------------------------------
+  GET  /api/state      -> ค่าทั้งก้อนตอนนี้ (JSON)
+  GET  /api/events     -> Server-Sent Events, ส่งมาเป็น { t, s }
+                          t = "f" คือ state ทั้งก้อน (ส่งครั้งเดียวตอนต่อ)
+                          t = "p" คือ patch เฉพาะส่วนที่เปลี่ยน -> ต้อง merge เอง
+  POST /api/state      -> ส่ง patch กลับเข้าระบบได้ (body = JSON บางส่วน)
+
+  โครงค่าที่มีให้ใช้ (ดูของจริงได้ที่ http://localhost:4600/api/state):
+    ticker      { text, active, speed, label, colorFrom, colorTo }
+    lowerthird  { rows:[{name, position, photo, visible}], font, scale, posX,
+                  gradientFrom, gradientTo, nameColor, posColor, defaultLogo }
+    scoreboard  { visible, sport, title, scoreA, scoreB, foulsA, foulsB,
+                  teamA:{name, logo, color}, teamB:{...},
+                  clock:{valueMs, running, updatedAt, direction} }
+    countdown   { active, endsAt, label }
+    tournament  { visible, title, bracket:{...}, teams, matches }
+    emoji / kisscam / labels
+
+  หมายเหตุเรื่องนาฬิกา: เก็บเป็น { valueMs, running, updatedAt } ไม่ได้ยิงทุกวินาที
+  ถ้าจะโชว์เวลาเดิน ให้คำนวณเองฝั่งหน้าเว็บ (ดูฟังก์ชัน clockNow ข้างล่าง)
+-->
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: transparent;          /* จำเป็น ถ้าจะซ้อนบนวิดีโอ */
+    overflow: hidden;
+    font-family: "Kanit", "Segoe UI", sans-serif;
+  }
+
+  /* ตัวอย่าง: ป้ายมุมล่างซ้าย โชว์ข้อความ ticker กับคะแนน */
+  #box {
+    position: fixed; left: 60px; bottom: 60px;
+    padding: 18px 34px; border-radius: 14px;
+    background: linear-gradient(100deg, #1d4ed8, #dc2626);
+    border: 2px solid rgba(255,255,255,.4);
+    box-shadow: 0 12px 30px rgba(0,0,0,.6);
+    color: #fff;
+    opacity: 0; transform: translateY(20px);
+    transition: opacity .4s ease, transform .4s ease;
+  }
+  #box.show { opacity: 1; transform: translateY(0); }
+  #title { font-size: 34px; font-weight: 800; }
+  #sub   { font-size: 20px; font-weight: 600; opacity: .85; margin-top: 2px; }
+</style>
+</head>
+<body>
+
+<div id="box">
+  <div id="title">ตัวอย่างกราฟิก</div>
+  <div id="sub">รอข้อมูลจากระบบ…</div>
+</div>
+
+<script>
+"use strict";
+
+/* ---- state สด: full ครั้งแรก แล้วตามด้วย patch ---- */
+let state = null;
+
+function merge(target, patch) {
+  for (const key of Object.keys(patch)) {
+    const val = patch[key];
+    if (val && typeof val === "object" && !Array.isArray(val) &&
+        target[key] && typeof target[key] === "object" && !Array.isArray(target[key])) {
+      merge(target[key], val);
+    } else {
+      target[key] = val;
+    }
+  }
+  return target;
+}
+
+const es = new EventSource("/api/events");
+es.onmessage = (ev) => {
+  const msg = JSON.parse(ev.data);
+  state = (msg.t === "f" || !state) ? (msg.s || msg) : merge(state, msg.s || {});
+  render();
+};
+/* EventSource ต่อใหม่เองอัตโนมัติเวลาเซิร์ฟเวอร์รีสตาร์ท — ไม่ต้องเขียนเพิ่ม */
+
+/* นาฬิกาสกอร์บอร์ด: เดินเองฝั่งนี้จากเวลาที่บันทึกไว้ */
+function clockNow(c) {
+  if (!c) return 0;
+  if (!c.running) return c.valueMs;
+  const delta = Date.now() - c.updatedAt;
+  return c.direction === "down" ? Math.max(0, c.valueMs - delta) : c.valueMs + delta;
+}
+
+const box = document.getElementById("box");
+const title = document.getElementById("title");
+const sub = document.getElementById("sub");
+
+function render() {
+  if (!state) return;
+
+  const sb = state.scoreboard || {};
+  const tk = state.ticker || {};
+
+  title.textContent = sb.visible
+    ? `${sb.teamA?.name || "A"} ${sb.scoreA || 0} - ${sb.scoreB || 0} ${sb.teamB?.name || "B"}`
+    : "ตัวอย่างกราฟิก";
+
+  sub.textContent = tk.active && tk.text ? tk.text : "แก้ไฟล์นี้ได้เลย";
+
+  /* โชว์ตลอดในตัวอย่างนี้ — ของจริงจะผูกกับค่าอะไรก็ได้ใน state */
+  box.classList.add("show");
+}
+
+/* ให้เวลาที่เดินอยู่อัปเดตลื่น ๆ โดยไม่ต้องรอ state ใหม่ */
+setInterval(() => { if (state) render(); }, 200);
+</script>
+</body>
+</html>

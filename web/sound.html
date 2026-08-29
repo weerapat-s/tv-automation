@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d1117" />
+  <title>TV Automation — เสียง</title>
+  <link rel="stylesheet" href="styles.css?v=15" />
+  <script src="obs-ws.js"></script>
+</head>
+<body>
+
+  <div id="setup" class="overlay">
+    <div class="setup-card">
+      <h1>TV&nbsp;Automation</h1>
+      <p class="subtitle">Connect to OBS WebSocket v5</p>
+
+      <label for="host">Host / IP Address</label>
+      <input id="host" type="text" inputmode="decimal" placeholder="192.168.1.100" autocomplete="off" />
+
+      <label for="port">Port</label>
+      <input id="port" type="text" inputmode="numeric" placeholder="4455" value="4455" autocomplete="off" />
+
+      <label for="password">Password</label>
+      <input id="password" type="password" placeholder="(leave blank if none)" autocomplete="off" />
+
+      <label class="checkbox">
+        <input id="remember" type="checkbox" checked />
+        <span>Remember on this device</span>
+      </label>
+
+      <button id="connectBtn" class="btn-primary">Connect</button>
+      <div id="setupStatus" class="status-line" role="status"></div>
+    </div>
+  </div>
+
+  <div id="app" class="hidden">
+    <header id="topbar">
+      <div class="brand">TV AUTOMATION</div>
+      <nav class="tabs">
+        <a class="tab" href="index.html">📅 ผังรายการ</a>
+        <a class="tab" href="ads.html">📢 โฆษณา</a>
+        <a class="tab" href="news.html">📰 เล่าข่าว</a>
+        <a class="tab" href="graphics.html">🎨 กราฟิก</a>
+        <a class="tab" href="sports.html">🏆 สกอร์บอร์ด</a>
+        <a class="tab" href="var.html">🎞 VAR</a>
+        <a class="tab active" href="sound.html">🔊 เสียง</a>
+        <a class="tab" href="tournament.html">🏆 ทัวร์นาเมนต์</a>
+        <a class="tab" href="labels.html">🏷 ป้าย &amp; อิโมจิ</a>
+        <a class="tab" href="custom.html">🧩 กราฟิก HTML</a>
+      </nav>
+      <button id="saveBtn" class="btn-save">💾 บันทึกระบบ</button>
+    </header>
+
+    <main class="layout">
+      <section class="main-panel">
+        <div class="news-header">
+          <div>
+            <h2 class="panel-title">🔊 Soundboard</h2>
+            <p class="news-sub">แตะปุ่มเพื่อเล่นเสียงออกอากาศทันที — วางไฟล์เสียงไว้ในโฟลเดอร์ <code>sounds</code> แล้วกดรีเฟรช</p>
+          </div>
+          <div>
+            <button id="soundSetup" class="btn-blue">สร้าง Source อัตโนมัติ</button>
+            <button id="soundRefresh" class="btn-ghost btn-refresh">🔄 รีเฟรชรายการเสียง</button>
+          </div>
+        </div>
+
+        <div class="gfx-card">
+          <div class="gfx-row">
+            <span class="var-status" id="soundStatus">—</span>
+            <button id="soundStop" class="btn-stop">⏹ หยุดเสียง</button>
+            <label>ดัง:</label>
+            <input id="soundVol" type="range" min="0" max="100" value="80" class="gfx-slider" />
+            <span id="soundVolVal">80%</span>
+          </div>
+          <div class="gfx-row">
+            <span class="news-sub" id="soundDir"></span>
+          </div>
+        </div>
+
+        <div id="soundGrid" class="sound-grid"></div>
+      </section>
+
+      <aside class="sidebar">
+        <div class="clock" id="clock">--:--:--</div>
+
+        <button id="liveIndicator" class="tile tile-status" data-state="off">
+          <span class="tile-icon">●</span>
+          <span class="tile-label" id="liveLabel">ไม่ได้ออกอากาศ (Offline)</span>
+        </button>
+
+        <button id="streamBtn" class="tile tile-broadcast" data-state="off">
+          <span class="tile-label" id="streamLabel">🔴 เริ่มออกอากาศ (กดค้าง)</span>
+        </button>
+        <button id="recordBtn" class="tile tile-record" data-state="off">
+          <span class="tile-label" id="recordLabel">⏺ อัดวิดีโอ (กดค้าง)</span>
+        </button>
+
+        <button id="btnNews" class="tile tile-action tile-green">
+          📋 ตัดเข้าฉากเล่าข่าว
+        </button>
+        <button id="btnCamera" class="tile tile-action tile-blue">
+          📹 ตัดเข้าฉากกล้องสด
+        </button>
+        <button id="btnAd" class="tile tile-action tile-yellow">
+          🎬 ตัดเข้าโฆษณาเดี๋ยวนี้
+        </button>
+        <button id="studioBtn" class="tile tile-setup" data-state="off">🎬 Studio Mode: ปิด</button>
+        <div id="studioBox" class="panel-box hidden">
+          <div class="panel-box-title">พรีวิวก่อนออกอากาศ</div>
+          <select id="previewScene" class="studio-select"></select>
+          <button id="takeBtn" class="tile tile-take">▶ TAKE</button>
+        </div>
+        <button id="vcamBtn" class="tile tile-setup" data-state="off">📷 Virtual Cam: ปิด</button>
+
+        <button id="btnSceneSetup" class="tile tile-setup">⚙️ ตั้งค่าฉาก</button>
+        <button id="btnRefreshOverlay" class="tile tile-setup">🔄 รีเฟรช Overlay ใน OBS</button>
+
+        <div class="panel-box adbreak-box hidden" id="adbreakBox">
+          <div class="panel-box-title adbreak">โฆษณาจะจบในอีก</div>
+          <div class="adbreak-time" id="adbreakTime">00:00</div>
+          <div class="adbreak-label" id="adbreakLabel"></div>
+        </div>
+
+        <div class="panel-box">
+          <div class="panel-box-title live-now">LIVE NOW</div>
+          <div class="live-now-line" id="liveNowLine">— ยังไม่เชื่อมต่อ —</div>
+          <div class="live-now-progress"><div class="live-now-fill" id="liveNowFill"></div></div>
+          <div class="live-now-time" id="liveNowTime">--:-- / --:--</div>
+        </div>
+
+        <div class="panel-box logs-box">
+          <div class="panel-box-title">SYSTEM LOGS</div>
+          <div class="logs" id="logs"></div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div id="sceneSetupModal" class="overlay hidden">
+    <div class="setup-card">
+      <h1>ตั้งค่าฉาก</h1>
+      <p class="subtitle">เลือกฉาก OBS จริงให้ตรงกับปุ่มแต่ละอัน</p>
+
+      <label for="mapNews">📋 ปุ่มเล่าข่าว</label>
+      <select id="mapNews"></select>
+
+      <label for="mapCamera">📹 ปุ่มกล้องสด</label>
+      <select id="mapCamera"></select>
+
+      <label for="mapAd">🎬 ปุ่มโฆษณา</label>
+      <select id="mapAd"></select>
+
+
+      <label for="transitionSelect">🎞 การเปลี่ยนฉาก</label>
+      <select id="transitionSelect"></select>
+
+      <label for="transitionMs">ระยะเวลา (มิลลิวินาที)</label>
+      <input id="transitionMs" type="number" min="0" max="5000" step="50" value="300" />
+
+      <button id="saveSceneMap" class="btn-primary">บันทึก</button>
+      <button id="closeSceneSetup" class="btn-ghost">ปิด</button>
+    </div>
+  </div>
+
+  <div id="reconnPill" class="reconn-pill hidden">⟳ OBS หลุด — กำลังเชื่อมต่อใหม่…</div>
+  <div id="toast" class="toast hidden"></div>
+  <script src="shell.js?v=9"></script>
+  <script src="app-sound.js?v=2"></script>
+</body>
+</html>

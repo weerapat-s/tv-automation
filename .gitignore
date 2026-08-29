@@ -1,0 +1,29 @@
+# Runtime state, not source: the show's saved setup, including base64 logos.
+state.json
+state.json.tmp
+
+# Logs written by the start-up sequence and the watchdog.
+startup.log
+watchdog.log
+
+# Marker files that only mean something on the machine that made them.
+watchdog-off.txt
+no-autoopen.txt
+
+# Shortcuts moved out of the Startup folder on this PC.
+startup-backup/
+
+# The operator's own audio; the folder itself is part of the layout.
+sounds/*
+!sounds/.gitkeep
+
+# Custom graphics dropped in by whoever is building them, plus scratch copies.
+web/custom/*
+!web/custom/_template.html
+!web/custom/README.md
+
+# Windows / editor noise
+Thumbs.db
+desktop.ini
+.DS_Store
+*.tmp

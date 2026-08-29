@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TV Automation — พรีวิวกราฟิกออกอากาศ</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0b0e14; color: #e6e6e6;
+      font-family: "Segoe UI", "Kanit", system-ui, sans-serif;
+      padding: 20px; min-height: 100vh;
+    }
+    h1 { font-size: 18px; margin-bottom: 4px; }
+    .sub { font-size: 13px; color: #8b93a7; margin-bottom: 16px; }
+
+    /* 16:9 stage that mimics the program output, so the graphics are seen
+       at their true relative size instead of floating on a blank page. */
+    .stage {
+      position: relative; width: 100%; max-width: 1280px; aspect-ratio: 16 / 9;
+      border: 1px solid #232a3a; border-radius: 10px; overflow: hidden;
+      background:
+        radial-gradient(circle at 30% 25%, #2b3a55 0%, #16203a 45%, #070b14 100%);
+    }
+    /* stand-in for a camera feed: a simple pitch so contrast is realistic */
+    .mock-pitch {
+      position: absolute; left: 0; right: 0; bottom: 0; height: 62%;
+      background:
+        repeating-linear-gradient(90deg, #1f6b3a 0 7%, #237a42 7% 14%);
+      box-shadow: inset 0 30px 60px rgba(0,0,0,.45);
+    }
+    .mock-label {
+      position: absolute; top: 12px; left: 14px; font-size: 11px;
+      color: rgba(255,255,255,.45); letter-spacing: .5px;
+    }
+    .stage iframe {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      border: 0; background: transparent;
+    }
+    .note {
+      margin-top: 14px; font-size: 12px; color: #8b93a7; max-width: 1280px; line-height: 1.7;
+    }
+    .note b { color: #e6e6e6; }
+  </style>
+</head>
+<body>
+  <h1>พรีวิวกราฟิกออกอากาศ</h1>
+  <p class="sub">หน้านี้แสดง overlay.html จริง ซ้อนบนพื้นหลังจำลอง เพื่อดูหน้าตาก่อนขึ้นจริง (ไม่กระทบการออกอากาศ)</p>
+
+  <div class="stage">
+    <div class="mock-pitch"></div>
+    <div class="mock-label">MOCK CAMERA FEED 1920×1080</div>
+    <iframe src="overlay.html" title="overlay"></iframe>
+  </div>
+
+  <p class="note">
+    ทุกอย่างที่เห็นมาจาก <b>overlay.html</b> ตัวเดียวกับที่ OBS ใช้ — ปรับค่าจากหน้า
+    <b>กราฟิก</b> และ <b>สกอร์บอร์ด</b> แล้วหน้านี้จะเปลี่ยนตามทันที
+  </p>
+</body>
+</html>

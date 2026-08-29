@@ -1,0 +1,9 @@
+{
+  "name": "tv-automation",
+  "version": "0.1.0",
+  "description": "TV broadcast automation control panel for OBS",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

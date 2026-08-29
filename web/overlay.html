@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <title>TV Automation — Overlay (add as OBS Browser Source)</title>
+  <style>
+    html, body { margin: 0; padding: 0; background: transparent; width: 100%; height: 100%; overflow: hidden; }
+    * { box-sizing: border-box; }
+    #countdown {
+      position: fixed; top: 24px; right: 24px; display: none;
+      background: rgba(0,0,0,0.55); color: #fff; font-family: Consolas, monospace;
+      font-size: 48px; font-weight: 800; padding: 8px 24px; border-radius: 10px;
+      font-variant-numeric: tabular-nums;
+    }
+    /* ---------------- Ticker ----------------
+       A fixed station chip sits to the left of the crawl, the way news
+       tickers actually read — without it the text has no anchor and the
+       bar looks like a plain coloured strip. */
+    #ticker {
+      position: fixed; left: 0; right: 0; bottom: 0; height: 58px; display: none;
+      align-items: stretch; overflow: hidden;
+      font-family: "Kanit", "Segoe UI", sans-serif;
+      box-shadow: 0 -3px 14px rgba(0,0,0,.35);
+    }
+    #tickerLabel {
+      display: flex; align-items: center; padding: 0 20px; flex-shrink: 0;
+      font-size: 20px; font-weight: 800; color: #fff; letter-spacing: .5px;
+      background: rgba(0,0,0,.32);
+    }
+    #tickerViewport { position: relative; flex: 1; overflow: hidden; display: flex; align-items: center; }
+    #tickerTrack {
+      display: inline-block; white-space: nowrap; color: #fff; font-size: 25px; font-weight: 600;
+      padding-left: 100%;
+      animation: ticker-scroll linear infinite;
+    }
+    @keyframes ticker-scroll { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+
+    /* The crawl slides down off frame instead of blinking out. */
+    #ticker.tk-play { animation: tk-in .45s cubic-bezier(.2,.9,.3,1.05) both; }
+    #ticker.tk-out  { animation: tk-out .38s cubic-bezier(.55,0,.78,.2) both; }
+    @keyframes tk-in  { from { transform: translateY(100%); } to { transform: translateY(0); } }
+    @keyframes tk-out { from { transform: translateY(0); }    to { transform: translateY(100%); } }
+
+    /* ---------------- Lower third ----------------
+       Gradient plate (brand blue → red), round crest on the left, name over
+       role beside it. Several people can be up at once, so the plates live in
+       a row: the container carries the show-wide placement and scale, each
+       plate only animates itself. They sit side by side in row order, growing
+       out from the centre, so two people read as being beside each other
+       rather than one being stacked on top of the other.
+
+       wrap-reverse: if there are more names than fit across the frame, the
+       overflow goes onto a line *above* — the row nearest the bottom edge
+       stays put instead of everything shifting up. */
+    /* Spans the frame rather than starting at the centre: anchored at left:50%
+       the box could only ever be half the frame wide, so a third name wrapped
+       onto its own line while there was still plenty of room beside it. The
+       row is centred inside the full width instead, and the show's horizontal
+       position is applied as an offset from that centre. */
+    #ltStack {
+      position: fixed; bottom: 88px; left: 0; right: 0;
+      display: flex; justify-content: center;
+      font-family: "Kanit", "Segoe UI", sans-serif;
+      pointer-events: none;
+    }
+    #ltRow {
+      display: flex; flex-direction: row; flex-wrap: wrap-reverse;
+      align-items: flex-end; justify-content: center;
+      gap: 14px;
+      max-width: 96vw;
+      transform-origin: bottom center;
+    }
+    .lt-plate {
+      display: flex; align-items: center; gap: 16px;
+      padding: 9px 36px 11px 11px;
+      border-radius: 12px;
+      border: 2px solid rgba(255,255,255,.38);
+      box-shadow: 0 12px 30px rgba(0,0,0,.6);
+    }
+    /* The container owns the placement transform, so a plate's own animation
+       is free to use `transform` without having to restate any of it. */
+    .lt-plate.lt-anim-in  { animation-duration: .45s; animation-timing-function: cubic-bezier(.2,.8,.25,1); animation-fill-mode: both; }
+    .lt-plate.lt-anim-out { animation-duration: .32s; animation-timing-function: cubic-bezier(.4,0,.7,.2);  animation-fill-mode: both; }
+
+    .lt-plate.lt-anim-in.lt-slideup    { animation-name: lt-in-up; }
+    .lt-plate.lt-anim-out.lt-slideup   { animation-name: lt-out-up; }
+    .lt-plate.lt-anim-in.lt-slideleft  { animation-name: lt-in-left; }
+    .lt-plate.lt-anim-out.lt-slideleft { animation-name: lt-out-left; }
+    .lt-plate.lt-anim-in.lt-fade       { animation-name: lt-in-fade; }
+    .lt-plate.lt-anim-out.lt-fade      { animation-name: lt-out-fade; }
+    .lt-plate.lt-anim-in.lt-zoom       { animation-name: lt-in-zoom; }
+    .lt-plate.lt-anim-out.lt-zoom      { animation-name: lt-out-zoom; }
+
+    @keyframes lt-in-up    { from { opacity: 0; transform: translateY(22px); }  to { opacity: 1; transform: translateY(0); } }
+    @keyframes lt-out-up   { from { opacity: 1; transform: translateY(0); }     to { opacity: 0; transform: translateY(22px); } }
+    @keyframes lt-in-left  { from { opacity: 0; transform: translateX(-60px); } to { opacity: 1; transform: translateX(0); } }
+    @keyframes lt-out-left { from { opacity: 1; transform: translateX(0); }     to { opacity: 0; transform: translateX(-60px); } }
+    @keyframes lt-in-fade  { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes lt-out-fade { from { opacity: 1; } to { opacity: 0; } }
+    @keyframes lt-in-zoom  { from { opacity: 0; transform: scale(.82); } to { opacity: 1; transform: scale(1); } }
+    @keyframes lt-out-zoom { from { opacity: 1; transform: scale(1); }   to { opacity: 0; transform: scale(.82); } }
+
+    .lt-photo {
+      width: 66px; height: 66px; border-radius: 50%; flex-shrink: 0; display: none;
+      background: #fff center/cover no-repeat;
+      border: 3px solid rgba(255,255,255,.92);
+      box-shadow: 0 2px 8px rgba(0,0,0,.45);
+    }
+    .lt-text { display: flex; flex-direction: column; align-items: center; }
+    .lt-name {
+      font-size: 35px; font-weight: 800; line-height: 1.18; white-space: nowrap;
+      text-shadow: 0 2px 5px rgba(0,0,0,.55);
+    }
+    .lt-pos {
+      font-size: 21px; font-weight: 600; line-height: 1.2; white-space: nowrap;
+      text-shadow: 0 2px 5px rgba(0,0,0,.55);
+    }
+
+    /* ---------------- Versus card ----------------
+       Full-frame pre-match graphic. Each team's own colour bleeds in from
+       its side so the card reads as "this team vs that team" before any
+       text is processed. */
+    #versus {
+      position: fixed; inset: 0; display: none;
+      flex-direction: column; align-items: center; justify-content: center;
+      font-family: "Kanit", "Segoe UI", sans-serif; color: #fff;
+      overflow: hidden;
+    }
+    #versus.vs-play { animation: vs-in .4s ease-out both; }
+    @keyframes vs-in { from { opacity: 0; } to { opacity: 1; } }
+    #vsBg { position: absolute; inset: 0; }
+
+    /* The two sides drive in from their own edges and the VS lands between
+       them a beat later, so the card reads as a collision rather than as a
+       static layout that merely faded up. */
+    #versus.vs-play .vs-side-a { animation: vs-from-left .75s cubic-bezier(.16,.9,.3,1.08) both .08s; }
+    #versus.vs-play .vs-side-b { animation: vs-from-right .75s cubic-bezier(.16,.9,.3,1.08) both .08s; }
+    #versus.vs-play #vsTitle    { animation: vs-drop .6s cubic-bezier(.2,.9,.3,1.1) both; }
+    #versus.vs-play #vsSubtitle { animation: vs-drop .6s cubic-bezier(.2,.9,.3,1.1) both .18s; }
+    #versus.vs-play #vsMark     { animation: vs-slam .5s cubic-bezier(.2,1.4,.4,1) both .5s, vs-pulse 1.9s ease-in-out 1.1s infinite; }
+    #versus.vs-play #vsFlash    { animation: vs-flash .45s ease-out both .52s; }
+    #versus.vs-play #vsSweep    { animation: vs-sweep 1.15s ease-in-out both .3s; }
+
+    @keyframes vs-from-left {
+      from { opacity: 0; transform: translateX(-190px) scale(.9); }
+      to   { opacity: 1; transform: translateX(0) scale(1); }
+    }
+    @keyframes vs-from-right {
+      from { opacity: 0; transform: translateX(190px) scale(.9); }
+      to   { opacity: 1; transform: translateX(0) scale(1); }
+    }
+    @keyframes vs-drop {
+      from { opacity: 0; transform: translateY(-42px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    /* overshoot then settle — the "slam" that sells the matchup */
+    @keyframes vs-slam {
+      from { opacity: 0; transform: scale(2.6) rotate(-16deg); }
+      to   { opacity: 1; transform: scale(1) rotate(0deg); }
+    }
+    @keyframes vs-pulse {
+      0%, 100% { text-shadow: 0 0 26px rgba(250,204,21,.75), 0 4px 10px rgba(0,0,0,.6); transform: scale(1); }
+      50%      { text-shadow: 0 0 48px rgba(250,204,21,1), 0 4px 10px rgba(0,0,0,.6); transform: scale(1.07); }
+    }
+    /* white blow-out at the moment the VS lands */
+    #vsFlash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+    @keyframes vs-flash {
+      0%   { opacity: .85; }
+      100% { opacity: 0; }
+    }
+    /* single glancing light pass across the card */
+    #vsSweep {
+      position: absolute; top: -30%; bottom: -30%; width: 34%; left: -40%;
+      background: linear-gradient(100deg, transparent, rgba(255,255,255,.16) 45%, rgba(255,255,255,.32) 50%, rgba(255,255,255,.16) 55%, transparent);
+      transform: skewX(-14deg); pointer-events: none;
+    }
+    @keyframes vs-sweep {
+      from { left: -40%; }
+      to   { left: 120%; }
+    }
+
+    /* Exit — the sides retreat the way they came in and the VS drops away,
+       so closing reads as a deliberate move rather than a cut to black. */
+    #versus.vs-out            { animation: vs-fade-out .42s ease-in both .1s; }
+    #versus.vs-out .vs-side-a { animation: vs-exit-left .42s cubic-bezier(.55,0,.78,.2) both; }
+    #versus.vs-out .vs-side-b { animation: vs-exit-right .42s cubic-bezier(.55,0,.78,.2) both; }
+    #versus.vs-out #vsMark    { animation: vs-exit-mark .3s cubic-bezier(.55,0,.78,.2) both; }
+    #versus.vs-out #vsTitle,
+    #versus.vs-out #vsSubtitle { animation: vs-exit-up .38s cubic-bezier(.55,0,.78,.2) both; }
+
+    @keyframes vs-fade-out { from { opacity: 1; } to { opacity: 0; } }
+    @keyframes vs-exit-left {
+      from { opacity: 1; transform: translateX(0) scale(1); }
+      to   { opacity: 0; transform: translateX(-190px) scale(.9); }
+    }
+    @keyframes vs-exit-right {
+      from { opacity: 1; transform: translateX(0) scale(1); }
+      to   { opacity: 0; transform: translateX(190px) scale(.9); }
+    }
+    @keyframes vs-exit-mark {
+      from { opacity: 1; transform: scale(1) rotate(0deg); }
+      to   { opacity: 0; transform: scale(.25) rotate(14deg); }
+    }
+    @keyframes vs-exit-up {
+      from { opacity: 1; transform: translateY(0); }
+      to   { opacity: 0; transform: translateY(-38px); }
+    }
+    #vsContent {
+      position: relative; display: flex; flex-direction: column;
+      align-items: center; width: 100%; padding: 0 60px;
+    }
+    #vsTitle {
+      font-size: 42px; font-weight: 800; text-align: center; margin-bottom: 46px;
+      text-shadow: 0 3px 14px rgba(0,0,0,.7); max-width: 90%;
+    }
+    #vsSubtitle { font-size: 24px; font-weight: 500; opacity: .85; margin-top: -34px; margin-bottom: 40px; }
+    #vsRow { display: flex; align-items: center; justify-content: center; gap: 54px; width: 100%; }
+    .vs-side { display: flex; flex-direction: column; align-items: center; gap: 20px; flex: 1; max-width: 38%; }
+    .vs-logo {
+      width: 230px; height: 230px; object-fit: contain;
+      filter: drop-shadow(0 8px 26px rgba(0,0,0,.65));
+    }
+    .vs-logo.empty { display: none; }
+    .vs-name {
+      font-size: 46px; font-weight: 800; text-align: center; white-space: nowrap;
+      text-shadow: 0 3px 12px rgba(0,0,0,.7);
+    }
+    .vs-underline { width: 190px; height: 6px; border-radius: 3px; }
+    #vsMark {
+      font-size: 92px; font-weight: 800; color: #facc15; flex-shrink: 0;
+      text-shadow: 0 0 26px rgba(250,204,21,.75), 0 4px 10px rgba(0,0,0,.6);
+    }
+
+    /* ---------------- Emoji cam ---------------- */
+    #emojiCam {
+      position: fixed; inset: 0; display: none;
+      align-items: center; justify-content: center;
+      background: rgba(0,0,0,.2);
+      font-family: "Kanit", "Segoe UI", sans-serif;
+    }
+    #emojiCam.em-play { animation: vs-in .5s ease-out both; }
+    #emojiCam.em-out  { animation: vs-fade-out .4s ease-in both; }
+    #emojiBig {
+      font-size: 330px; line-height: 1;
+      filter: drop-shadow(0 20px 50px rgba(0,0,0,.8));
+      animation: em-pop .7s cubic-bezier(.2,1.5,.4,1) both;
+    }
+    @keyframes em-pop {
+      from { transform: scale(.5) rotate(-8deg); }
+      to   { transform: scale(1) rotate(0deg); }
+    }
+    #emojiCaption {
+      position: absolute; bottom: 80px; left: 50%; transform: translateX(-50%);
+      background: linear-gradient(90deg, #9333ea, #db2777);
+      border: 2px solid rgba(255,255,255,.5); border-radius: 999px;
+      padding: 16px 60px; display: flex; align-items: center; gap: 22px;
+      box-shadow: 0 0 30px rgba(219,39,119,.5); white-space: nowrap;
+    }
+    #emojiCaption .dot {
+      width: 22px; height: 22px; border-radius: 50%; background: #fff;
+      box-shadow: 0 0 15px #fff; animation: reconn-pulse 1.4s ease-in-out infinite;
+    }
+    #emojiCaption span {
+      color: #fff; font-weight: 800; font-size: 34px; letter-spacing: .05em;
+      text-shadow: 0 2px 6px rgba(0,0,0,.5);
+    }
+
+    /* ---------------- Kiss cam ----------------
+       Heart-framed vignette over the crowd camera: pink border glow, a banner
+       up top, and hearts drifting up the frame. */
+    #kisscam {
+      position: fixed; inset: 0; display: none;
+      font-family: "Kanit", "Segoe UI", sans-serif; overflow: hidden;
+    }
+    #kisscam.kc-play { animation: vs-in .5s ease-out both; }
+    #kisscam.kc-out  { animation: vs-fade-out .45s ease-in both; }
+
+    /* Border glow — drawn as an inset shadow so nothing eats the middle of
+       the frame where the crowd actually is. */
+    #kcFrame {
+      position: absolute; inset: 0;
+      border: 14px solid var(--kc, #ff2d78);
+      border-radius: 26px;
+      box-shadow: inset 0 0 120px rgba(0,0,0,.55), inset 0 0 60px var(--kc, #ff2d78);
+      animation: kc-glow 1.6s ease-in-out infinite;
+    }
+    @keyframes kc-glow {
+      0%, 100% { box-shadow: inset 0 0 120px rgba(0,0,0,.55), inset 0 0 40px var(--kc, #ff2d78); }
+      50%      { box-shadow: inset 0 0 120px rgba(0,0,0,.55), inset 0 0 90px var(--kc, #ff2d78); }
+    }
+
+    #kcBanner {
+      position: absolute; top: 54px; left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 26px;
+      background: linear-gradient(90deg, #7f0d3a, var(--kc, #ff2d78), #7f0d3a);
+      border: 3px solid rgba(255,255,255,.85); border-radius: 999px;
+      padding: 18px 70px; box-shadow: 0 0 50px var(--kc, #ff2d78);
+      animation: kc-bob 2.4s ease-in-out infinite;
+    }
+    @keyframes kc-bob {
+      0%, 100% { transform: translateX(-50%) translateY(0) rotate(-1deg); }
+      50%      { transform: translateX(-50%) translateY(-10px) rotate(1deg); }
+    }
+    #kcBanner .lip { font-size: 54px; line-height: 1; }
+    #kcTitle {
+      color: #fff; font-weight: 800; font-size: 62px; letter-spacing: .14em;
+      white-space: nowrap;
+      text-shadow: 0 4px 14px rgba(0,0,0,.6);
+    }
+    #kcSub {
+      position: absolute; bottom: 90px; left: 50%; transform: translateX(-50%);
+      color: #fff; font-weight: 800; font-size: 34px; letter-spacing: .06em;
+      background: rgba(0,0,0,.55); border: 2px solid var(--kc, #ff2d78);
+      border-radius: 999px; padding: 14px 50px; white-space: nowrap;
+      box-shadow: 0 0 30px rgba(0,0,0,.6);
+    }
+
+    #kcHearts { position: absolute; inset: 0; pointer-events: none; }
+    #kcHearts span {
+      position: absolute; bottom: -80px; font-size: 48px;
+      animation: kc-rise linear infinite;
+      filter: drop-shadow(0 6px 12px rgba(0,0,0,.5));
+    }
+    @keyframes kc-rise {
+      0%   { transform: translateY(0) rotate(0deg); opacity: 0; }
+      12%  { opacity: 1; }
+      85%  { opacity: 1; }
+      100% { transform: translateY(-115vh) rotate(30deg); opacity: 0; }
+    }
+
+    /* ---------------- Custom labels ----------------
+       Free-standing plates the operator can drop anywhere on frame. Each is
+       positioned independently and fades on its own. */
+    /* The plate's own placement rides in --cl-t rather than an inline
+       transform: an inline transform would outrank the .hide rule and the
+       exit would slide nowhere. */
+    .cl {
+      position: fixed; z-index: 40;
+      font-family: "Kanit", "Segoe UI", sans-serif;
+      transform: var(--cl-t, translate(0));
+      transition: opacity .6s cubic-bezier(.22,1,.36,1), transform .6s cubic-bezier(.22,1,.36,1);
+    }
+    .cl.hide {
+      opacity: 0; pointer-events: none;
+      transform: var(--cl-t, translate(0)) translateY(24px) scale(.96);
+    }
+
+    .cl-host { display: flex; align-items: stretch; filter: drop-shadow(0 10px 20px rgba(0,0,0,.8)); }
+    .cl-host .edge { width: 12px; border-radius: 8px 0 0 8px; }
+    .cl-host .body {
+      background: linear-gradient(90deg, rgba(17,17,17,.95), rgba(26,26,26,.95));
+      border: 1px solid rgba(107,114,128,.5); border-left: none;
+      border-radius: 0 12px 12px 0; padding: 12px 32px;
+      display: flex; align-items: center; min-width: 320px; gap: 24px;
+    }
+    .cl-host .t1 { color: #fff; font-weight: 800; font-size: 30px; white-space: nowrap; }
+    .cl-host .rest { display: flex; flex-direction: column; padding-left: 24px; border-left: 1px solid rgba(107,114,128,.5); }
+    .cl-host .t2 { font-weight: 700; font-size: 15px; letter-spacing: .18em; text-transform: uppercase; }
+    .cl-host .t3 { color: #9ca3af; font-weight: 500; font-size: 13px; margin-top: 2px; }
+
+    .cl-event {
+      background: linear-gradient(135deg, rgba(10,12,16,.95), rgba(17,20,26,.95));
+      border: 1px solid; border-radius: 26px; padding: 36px 48px;
+      display: flex; flex-direction: column; align-items: center; text-align: center;
+      min-width: 640px; box-shadow: 0 20px 50px rgba(0,0,0,.9);
+    }
+    .cl-event .t1 {
+      font-weight: 800; font-size: 58px; text-transform: uppercase;
+      line-height: 1.15; margin-bottom: 14px; color: #fff;
+    }
+    .cl-event .t2 {
+      font-weight: 800; font-size: 22px; letter-spacing: .2em; text-transform: uppercase;
+      padding: 10px 40px; border-radius: 999px; border: 1px solid;
+    }
+    .cl-event .t3 {
+      color: rgba(255,255,255,.8); font-weight: 700; font-size: 18px;
+      letter-spacing: .15em; text-transform: uppercase; margin-top: 20px;
+      background: rgba(0,0,0,.4); padding: 8px 22px; border-radius: 8px;
+      border: 1px solid rgba(255,255,255,.1);
+    }
+
+    /* ---------------- Tournament bracket ----------------
+       Laid out on a fixed 1920x1080 canvas and scaled to fit, so the geometry
+       matches whatever the OBS canvas is without re-tuning every coordinate.
+       Quarter-finals sit on the outer edges, semis inboard, the final centre,
+       champion plaque beneath. Beaten teams grey out. */
+    #bracket {
+      position: fixed; inset: 0; display: none;
+      align-items: center; justify-content: center;
+      font-family: "Kanit", "Segoe UI", sans-serif;
+      background: rgba(0,0,0,.45);
+    }
+    #bracket.br-play { animation: vs-in .45s ease-out both; }
+    #bracket.br-out  { animation: vs-fade-out .4s ease-in both; }
+    #brCanvas {
+      position: relative; width: 1920px; height: 1080px;
+      /* flex-shrink:0 is essential — as a flex item the canvas would other-
+         wise be squeezed to the container width *before* the scale is
+         applied, collapsing all the absolute coordinates on top of each
+         other. The layout must stay a true 1920x1080 and only the transform
+         may resize it. */
+      flex: 0 0 auto;
+      transform-origin: center center;   /* scaled in JS to fit the frame */
+    }
+    #brTitle {
+      position: absolute; left: 50%; top: 34px; transform: translateX(-50%);
+      font-size: 52px; font-weight: 800; color: #fff; letter-spacing: .12em;
+      background: rgba(0,0,0,.6); padding: 12px 60px; border-radius: 26px;
+      border: 1px solid rgba(255,255,255,.12); white-space: nowrap;
+      text-shadow: 0 8px 18px rgba(0,0,0,.8);
+    }
+    #brTitle b { color: #00e5ff; }
+
+    .br-tie { position: absolute; width: 320px; display: flex; flex-direction: column; gap: 10px; }
+    .br-tie-label {
+      text-align: center; color: #00e5ff; font-size: 13px; font-weight: 800;
+      letter-spacing: .18em; background: rgba(0,0,0,.8); height: 30px;
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 8px; border: 1px solid rgba(0,229,255,.3); margin: 0 16px 5px;
+    }
+    .br-team {
+      position: relative; height: 60px; border-radius: 12px;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 14px; transition: opacity .6s, filter .6s;
+      border: 2px solid rgba(255,255,255,.25);
+    }
+    .br-team.red  { background: linear-gradient(90deg, #7f1d1d, #b72728); }
+    .br-team.blue { background: linear-gradient(90deg, #1e3a8a, #1e4e8c); }
+    .br-team.gray { background: linear-gradient(90deg, #1f2937, #374151); }
+    .br-team.loser { opacity: .4; filter: grayscale(1); }
+    .br-name {
+      color: #fff; font-weight: 700; font-size: 19px; overflow: hidden;
+      text-overflow: ellipsis; white-space: nowrap; padding-right: 8px;
+      text-shadow: 0 2px 5px rgba(0,0,0,.6);
+    }
+    .br-score {
+      background: rgba(0,0,0,.6); height: 45px; min-width: 55px; border-radius: 6px;
+      display: flex; align-items: center; justify-content: center;
+      color: #fff; font-weight: 800; font-size: 25px;
+      border: 1px solid rgba(255,255,255,.12); font-variant-numeric: tabular-nums;
+    }
+
+    #brFinal {
+      position: absolute; left: 50%; top: 560px; transform: translateX(-50%);
+      width: 400px; display: flex; flex-direction: column; align-items: center;
+    }
+    #brFinalLabel {
+      color: #facc15; font-size: 24px; font-weight: 800; letter-spacing: .12em;
+      background: rgba(0,0,0,.8); padding: 6px 32px; border-radius: 999px;
+      border: 1px solid rgba(250,204,21,.5); margin-bottom: 6px;
+      text-shadow: 0 0 15px rgba(255,215,0,1);
+    }
+    #brFinalBox {
+      width: 100%; border-radius: 16px; overflow: hidden;
+      border: 2px solid rgba(202,138,4,.5); box-shadow: 0 20px 50px rgba(0,0,0,.9);
+    }
+    #brFinalBox .br-team { height: 70px; border-radius: 0; border: none; }
+    #brFinalBox .br-name { font-size: 24px; }
+
+    #brChampion {
+      position: absolute; left: 50%; top: 850px; transform: translateX(-50%);
+      width: 500px; height: 140px; border-radius: 32px;
+      background: linear-gradient(180deg, #fff200, #ffb800 55%, #b8860b);
+      border: 4px solid #fff; box-shadow: 0 0 60px rgba(255,215,0,.6);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+    }
+    #brChampion .cap {
+      color: #000; font-size: 15px; font-weight: 800; letter-spacing: .3em;
+    }
+    #brChampion .who {
+      color: #000; font-size: 42px; font-weight: 800; text-transform: uppercase;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 92%;
+    }
+
+    /* ---------------- Scoreboard ---------------- */
+    #scoreboard {
+      position: fixed; top: 24px; left: 50%; display: none;
+      flex-direction: column; align-items: center;
+      transform-origin: top center;
+      font-family: "Kanit", "Segoe UI", sans-serif;
+    }
+    #sbTitle {
+      font-size: 15px; font-weight: 700; padding: 3px 26px; border-radius: 5px 5px 0 0;
+      white-space: nowrap; letter-spacing: .3px;
+    }
+    #sbBar {
+      display: flex; align-items: stretch; border-radius: 5px; overflow: hidden;
+      box-shadow: 0 4px 18px rgba(0,0,0,.5);
+    }
+    .sb-cell { display: flex; align-items: center; justify-content: center; }
+    .sb-fouls {
+      flex-direction: column; padding: 4px 10px; color: #fff; line-height: 1.05;
+    }
+    .sb-fouls span { font-size: 9px; font-weight: 700; opacity: .85; letter-spacing: .5px; }
+    .sb-fouls b { font-size: 19px; font-weight: 800; }
+    .sb-team {
+      gap: 10px; padding: 6px 18px; min-width: 190px; font-size: 24px; font-weight: 800;
+    }
+    .sb-team-a { justify-content: flex-end; }
+    .sb-team-b { justify-content: flex-start; }
+    .sb-logo { width: 34px; height: 34px; object-fit: contain; flex-shrink: 0; }
+    .sb-logo.empty { display: none; }
+    .sb-score {
+      min-width: 62px; font-size: 30px; font-weight: 800; color: #fff;
+      font-variant-numeric: tabular-nums;
+    }
+    /* A goal should be felt, not just read — the number kicks and flares
+       for a moment whenever it changes. */
+    .sb-score.bump { animation: sb-bump .5s cubic-bezier(.2,1.5,.4,1) both; }
+    @keyframes sb-bump {
+      0%   { transform: scale(1);   color: #fff; }
+      35%  { transform: scale(1.55); color: #facc15; text-shadow: 0 0 22px rgba(250,204,21,.95); }
+      100% { transform: scale(1);   color: #fff; text-shadow: none; }
+    }
+    /* the bar itself drops in from above the frame when put up */
+    #scoreboard.sb-play { animation: sb-drop .55s cubic-bezier(.2,.9,.3,1.08) both; }
+    @keyframes sb-drop {
+      from { opacity: 0; transform: translate(-50%, -120%) scale(var(--sb-scale, 1)); }
+      to   { opacity: 1; transform: translate(-50%, 0)      scale(var(--sb-scale, 1)); }
+    }
+    #scoreboard.sb-out { animation: sb-lift .4s cubic-bezier(.55,0,.78,.2) both; }
+    @keyframes sb-lift {
+      from { opacity: 1; transform: translate(-50%, 0)      scale(var(--sb-scale, 1)); }
+      to   { opacity: 0; transform: translate(-50%, -120%) scale(var(--sb-scale, 1)); }
+    }
+    .sb-clock {
+      flex-direction: column; min-width: 104px; padding: 4px 8px;
+      font-variant-numeric: tabular-nums;
+    }
+    #sbTime { font-size: 25px; font-weight: 800; font-family: Consolas, monospace; }
+    #sbShot { font-size: 15px; font-weight: 700; color: #f87171; font-family: Consolas, monospace; }
+    #sbShot.hidden-cell { display: none; }
+    .sb-serve { color: #4ade80; font-size: 17px; padding: 0 6px; }
+    .sb-serve.hidden-cell { visibility: hidden; }
+
+    #sbPenalty {
+      display: none; flex-direction: column; gap: 3px; margin-top: 6px;
+      padding: 6px 14px; border-radius: 5px; transform-origin: top center;
+    }
+    .sb-pen-row { display: flex; align-items: center; gap: 5px; }
+    .sb-pen-label { font-size: 11px; font-weight: 700; color: #fff; min-width: 74px; }
+    .sb-pen-dot {
+      width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.55);
+    }
+    .sb-pen-dot.goal { background: #22c55e; border-color: #22c55e; }
+    .sb-pen-dot.miss { background: #ef4444; border-color: #ef4444; }
+  </style>
+</head>
+<body>
+  <div id="countdown">00:00</div>
+  <div id="ticker">
+    <div id="tickerLabel">ถ่ายทอดสด</div>
+    <div id="tickerViewport"><div id="tickerTrack"></div></div>
+  </div>
+  <div id="ltStack"><div id="ltRow"></div></div>
+
+  <div id="emojiCam">
+    <div id="emojiBig"></div>
+    <div id="emojiCaption"><span class="dot"></span><span id="emojiCaptionText"></span></div>
+  </div>
+
+  <div id="kisscam">
+    <div id="kcFrame"></div>
+    <div id="kcHearts"></div>
+    <div id="kcBanner"><span class="lip">💋</span><span id="kcTitle"></span><span class="lip">💋</span></div>
+    <div id="kcSub"></div>
+  </div>
+
+  <div id="labelLayer"></div>
+
+  <div id="bracket">
+    <div id="brCanvas">
+      <div id="brTitle"></div>
+      <svg width="1920" height="1080" style="position:absolute;inset:0;pointer-events:none">
+        <g stroke="#ffffff" stroke-width="24" stroke-opacity=".08" fill="none" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M 400 240 L 440 240 L 440 400 L 480 400" />
+          <path d="M 400 560 L 440 560 L 440 400 L 480 400" />
+          <path d="M 1520 240 L 1480 240 L 1480 400 L 1440 400" />
+          <path d="M 1520 560 L 1480 560 L 1480 400 L 1440 400" />
+          <path d="M 640 465 L 640 680 L 760 680" />
+          <path d="M 1280 465 L 1280 680 L 1160 680" />
+          <path d="M 960 750 L 960 850" />
+        </g>
+        <g stroke="#00E5FF" stroke-width="3" stroke-opacity=".8" fill="none" stroke-dasharray="6,6" stroke-linecap="round">
+          <path d="M 400 240 L 440 240 L 440 400 L 480 400" />
+          <path d="M 400 560 L 440 560 L 440 400 L 480 400" />
+          <path d="M 1520 240 L 1480 240 L 1480 400 L 1440 400" />
+          <path d="M 1520 560 L 1480 560 L 1480 400 L 1440 400" />
+        </g>
+        <g stroke="#FFD700" stroke-width="4" stroke-opacity=".9" fill="none" stroke-linecap="round">
+          <path d="M 640 465 L 640 680 L 760 680" />
+          <path d="M 1280 465 L 1280 680 L 1160 680" />
+          <path d="M 960 750 L 960 850" />
+        </g>
+      </svg>
+
+      <div class="br-tie" id="brQfE" style="left:80px;  top:175px"></div>
+      <div class="br-tie" id="brQfG" style="left:80px;  top:495px"></div>
+      <div class="br-tie" id="brQfF" style="right:80px; top:175px"></div>
+      <div class="br-tie" id="brQfH" style="right:80px; top:495px"></div>
+      <div class="br-tie" id="brSfI" style="left:480px; top:300px"></div>
+      <div class="br-tie" id="brSfJ" style="right:480px;top:300px"></div>
+
+      <div id="brFinal">
+        <div id="brFinalLabel">🏆 GRAND FINAL 🏆</div>
+        <div id="brFinalBox"></div>
+      </div>
+
+      <div id="brChampion">
+        <span class="cap">CHAMPION</span>
+        <span class="who" id="brChampionName"></span>
+      </div>
+    </div>
+  </div>
+
+  <div id="versus">
+    <div id="vsBg"></div>
+    <div id="vsSweep"></div>
+    <div id="vsFlash"></div>
+    <div id="vsContent">
+      <div id="vsTitle"></div>
+      <div id="vsSubtitle"></div>
+      <div id="vsRow">
+        <div class="vs-side vs-side-a">
+          <img class="vs-logo empty" id="vsLogoA" alt="" />
+          <div class="vs-name" id="vsNameA"></div>
+          <div class="vs-underline" id="vsLineA"></div>
+        </div>
+        <div id="vsMark">VS</div>
+        <div class="vs-side vs-side-b">
+          <img class="vs-logo empty" id="vsLogoB" alt="" />
+          <div class="vs-name" id="vsNameB"></div>
+          <div class="vs-underline" id="vsLineB"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="scoreboard">
+    <div id="sbTitle"></div>
+    <div id="sbBar">
+      <div class="sb-cell sb-fouls" id="sbFoulsA"><span>FOULS</span><b>0</b></div>
+      <div class="sb-cell sb-team sb-team-a">
+        <span class="sb-serve hidden-cell" id="sbServeA">🏐</span>
+        <span id="sbNameA"></span>
+        <img class="sb-logo empty" id="sbLogoA" alt="" />
+      </div>
+      <div class="sb-cell sb-score" id="sbScoreA">0</div>
+      <div class="sb-cell sb-clock" id="sbClockCell">
+        <div id="sbTime">00:00</div>
+        <div id="sbShot" class="hidden-cell">0</div>
+      </div>
+      <div class="sb-cell sb-score" id="sbScoreB">0</div>
+      <div class="sb-cell sb-team sb-team-b">
+        <img class="sb-logo empty" id="sbLogoB" alt="" />
+        <span id="sbNameB"></span>
+        <span class="sb-serve hidden-cell" id="sbServeB">🏐</span>
+      </div>
+      <div class="sb-cell sb-fouls" id="sbFoulsB"><span>FOULS</span><b>0</b></div>
+    </div>
+    <div id="sbPenalty">
+      <div class="sb-pen-row"><span class="sb-pen-label" id="sbPenLabelA"></span><span id="sbPenDotsA" style="display:flex;gap:5px"></span></div>
+      <div class="sb-pen-row"><span class="sb-pen-label" id="sbPenLabelB"></span><span id="sbPenDotsB" style="display:flex;gap:5px"></span></div>
+    </div>
+  </div>
+
+  <script src="app-overlay.js?v=24"></script>
+</body>
+</html>
