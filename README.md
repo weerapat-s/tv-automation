@@ -3,6 +3,14 @@
 Broadcast control panel for OBS — scene cutting, on-air graphics, sports
 scoreboard and VAR replay, driven from any device on the network (PC, iPad).
 
+## Repo
+
+<https://github.com/weerapat-s/tv-automation> — plain Node, no dependencies, no
+build step, so a clone runs as-is. Working files (`state.json`, the logs, the
+soundboard audio, and custom graphics) are deliberately not tracked.
+
+On macOS see [README-MAC.md](README-MAC.md).
+
 ## Opening it
 
 | Where | URL |
@@ -36,6 +44,11 @@ not, so prefer it if a saved link stops working.
 - **VAR** — replay buffer, in/out marks, slow-motion playout, replay files.
 - **เสียง** — soundboard; files come from the `sounds` folder.
 - **ทัวร์นาเมนต์** — bracket, schedule, winner advancing.
+- **🧩 กราฟิก HTML** — pages written outside this project. Drop an `.html`
+  file into `web/custom/`, hit refresh, and the panel creates the OBS Browser
+  Source for it (1920×1080) and shows/hides it like any other graphic. Nothing
+  here parses the file — see [`web/custom/README.md`](web/custom/README.md) and
+  the annotated `web/custom/_template.html` for the live-state API.
 - **ป้าย & อิโมจิ** — giant emoji prompt for the crowd cam, kiss cam (heart
   frame, banner, floating hearts), and free-position text plates.
 
