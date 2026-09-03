@@ -28,6 +28,10 @@ not, so prefer it if a saved link stops working.
 
 ## Pages
 
+กด **☰ เมนู** จากหน้าใดก็ได้เพื่อดูเครื่องมือทั้งหมดแบบแบ่งตามงาน และใช้
+ปุ่มตัดฉากด่วนได้โดยไม่ต้องกลับหน้าหลัก บนคีย์บอร์ดกด **Ctrl+K** เพื่อเปิด
+เมนูได้ทันที ส่วนค่าต่าง ๆ บันทึกอัตโนมัติ จึงไม่ต้องจำว่ากด Save แล้วหรือยัง
+
 - **ผังรายการ** — run sheet: time, segment, and a one-click cut to its scene.
 - **โฆษณา** — placeholder.
 - **เล่าข่าว** — grid of the media sitting in the news scene; click one to put

@@ -45,6 +45,230 @@ const el = {
   saveSceneMap: $("saveSceneMap"), closeSceneSetup: $("closeSceneSetup"),
 };
 
+/* ---------------- simple navigation + first-run help ----------------
+   The control panel has grown to ten pages. Keep the original tab bar for
+   experienced operators, but also provide one task-oriented menu that works
+   the same way on every page (and does not require horizontal swiping on an
+   iPad). */
+const NAV_GROUPS = [
+  {
+    title: "ควบคุมรายการ",
+    items: [
+      ["index.html", "📅", "ผังรายการ", "เรียงคิวและตัดเข้าฉากตามลำดับ"],
+      ["news.html", "📰", "เล่าข่าว", "เลือกภาพหรือวิดีโอขึ้นจอ"],
+      ["ads.html", "📢", "โฆษณา", "ควบคุมช่วงพักโฆษณา"],
+    ],
+  },
+  {
+    title: "ภาพและเสียง",
+    items: [
+      ["graphics.html", "🎨", "กราฟิก", "ชื่อผู้พูด ข่าววิ่ง และนับถอยหลัง"],
+      ["labels.html", "🏷", "ป้าย & อิโมจิ", "ป้ายข้อความ Kiss Cam และอิโมจิ"],
+      ["sound.html", "🔊", "เสียง", "เปิดเสียงเอฟเฟกต์แบบปุ่มเดียว"],
+    ],
+  },
+  {
+    title: "กีฬา",
+    items: [
+      ["sports.html", "🏆", "สกอร์บอร์ด", "คะแนน เวลา และการ์ดก่อนแข่ง"],
+      ["var.html", "🎞", "VAR", "เลือกช่วงและเล่นภาพย้อนหลัง"],
+      ["tournament.html", "🥇", "ทัวร์นาเมนต์", "ตารางแข่ง สายแข่งขัน และผู้ชนะ"],
+    ],
+  },
+  {
+    title: "เครื่องมือเพิ่มเติม",
+    items: [
+      ["custom.html", "🧩", "กราฟิก HTML", "เพิ่มและเปิดกราฟิกที่สร้างเอง"],
+    ],
+  },
+];
+
+let appMenuOverlay = null;
+let appMenuButton = null;
+
+function currentPageFile() {
+  return location.pathname.split("/").pop() || "index.html";
+}
+
+function enhanceSetup() {
+  const card = el.setup && el.setup.querySelector(".setup-card");
+  if (!card || card.dataset.simpleSetup) return;
+  card.dataset.simpleSetup = "true";
+
+  const heading = card.querySelector("h1");
+  const subtitle = card.querySelector(".subtitle");
+  const hostLabel = card.querySelector('label[for="host"]');
+  const portLabel = card.querySelector('label[for="port"]');
+  const passwordLabel = card.querySelector('label[for="password"]');
+  const rememberLabel = el.remember && el.remember.closest("label");
+
+  if (heading) heading.textContent = "เชื่อมต่อ OBS";
+  if (subtitle) subtitle.textContent = "เปิด OBS ไว้ แล้วใส่รหัสผ่านเพียงครั้งเดียว";
+  if (passwordLabel) passwordLabel.textContent = "รหัสผ่าน OBS WebSocket";
+  if (rememberLabel) {
+    const text = rememberLabel.querySelector("span");
+    if (text) text.textContent = "จำข้อมูลไว้ในเครื่องนี้";
+  }
+  el.password.placeholder = "เว้นว่างได้ ถ้า OBS ไม่ได้ตั้งรหัสผ่าน";
+  el.connectBtn.textContent = "เชื่อมต่อ OBS";
+
+  const passwordRow = document.createElement("div");
+  passwordRow.className = "password-row";
+  el.password.parentNode.insertBefore(passwordRow, el.password);
+  passwordRow.appendChild(el.password);
+  const showPassword = document.createElement("button");
+  showPassword.type = "button";
+  showPassword.className = "btn-show-password";
+  showPassword.textContent = "แสดง";
+  showPassword.setAttribute("aria-label", "แสดงรหัสผ่าน");
+  showPassword.addEventListener("click", () => {
+    const showing = el.password.type === "text";
+    el.password.type = showing ? "password" : "text";
+    showPassword.textContent = showing ? "แสดง" : "ซ่อน";
+    showPassword.setAttribute("aria-label", showing ? "แสดงรหัสผ่าน" : "ซ่อนรหัสผ่าน");
+  });
+  passwordRow.appendChild(showPassword);
+
+  const hint = document.createElement("p");
+  hint.className = "setup-hint";
+  hint.textContent = `ระบบเลือกเครื่อง ${location.hostname || "localhost"} และพอร์ต 4455 ให้อัตโนมัติ`;
+  passwordRow.insertAdjacentElement("afterend", hint);
+
+  const advanced = document.createElement("details");
+  advanced.className = "setup-advanced";
+  const summary = document.createElement("summary");
+  summary.textContent = "ตั้งค่าที่อยู่ OBS (กรณีเชื่อมต่อคนละเครื่อง)";
+  advanced.appendChild(summary);
+  if (hostLabel) { hostLabel.textContent = "ที่อยู่เครื่อง OBS"; advanced.appendChild(hostLabel); }
+  advanced.appendChild(el.host);
+  if (portLabel) { portLabel.textContent = "พอร์ต"; advanced.appendChild(portLabel); }
+  advanced.appendChild(el.port);
+  card.insertBefore(advanced, rememberLabel || el.connectBtn);
+}
+
+function setAppMenu(open) {
+  if (!appMenuOverlay || !appMenuButton) return;
+  appMenuOverlay.classList.toggle("hidden", !open);
+  document.body.classList.toggle("menu-open", open);
+  appMenuButton.setAttribute("aria-expanded", String(open));
+  if (open) appMenuOverlay.querySelector(".menu-close").focus();
+  else appMenuButton.focus();
+}
+
+function buildAppMenu() {
+  const topbar = document.getElementById("topbar");
+  const tabs = topbar && topbar.querySelector(".tabs");
+  const brand = topbar && topbar.querySelector(".brand");
+  if (!topbar || !tabs || !brand || document.getElementById("appMenu")) return;
+
+  const currentFile = currentPageFile();
+  const allItems = NAV_GROUPS.flatMap((group) => group.items);
+  const currentItem = allItems.find((item) => item[0] === currentFile) || allItems[0];
+
+  appMenuButton = document.createElement("button");
+  appMenuButton.id = "appMenuBtn";
+  appMenuButton.className = "menu-trigger";
+  appMenuButton.type = "button";
+  appMenuButton.setAttribute("aria-controls", "appMenu");
+  appMenuButton.setAttribute("aria-expanded", "false");
+  appMenuButton.setAttribute("aria-label", "เปิดเมนูทั้งหมด");
+  appMenuButton.innerHTML = '<span aria-hidden="true">☰</span><span>เมนู</span>';
+  topbar.insertBefore(appMenuButton, tabs);
+
+  const currentPage = document.createElement("div");
+  currentPage.className = "current-page-label";
+  currentPage.innerHTML = `<span aria-hidden="true">${currentItem[1]}</span><span>${currentItem[2]}</span>`;
+  topbar.insertBefore(currentPage, tabs);
+
+  appMenuOverlay = document.createElement("div");
+  appMenuOverlay.id = "appMenu";
+  appMenuOverlay.className = "app-menu-overlay hidden";
+  appMenuOverlay.innerHTML = `
+    <section class="app-menu-panel" role="dialog" aria-modal="true" aria-labelledby="appMenuTitle">
+      <div class="app-menu-head">
+        <div>
+          <h2 id="appMenuTitle">เลือกสิ่งที่ต้องการทำ</h2>
+          <p>ทุกเมนูของ TV Automation อยู่ที่นี่</p>
+        </div>
+        <button class="menu-close" type="button" aria-label="ปิดเมนู">✕</button>
+      </div>
+      <div class="quick-cut-card">
+        <div>
+          <strong>ตัดฉากด่วน</strong>
+          <span>ใช้ได้จากทุกหน้า</span>
+        </div>
+        <div class="quick-cut-grid">
+          <button type="button" data-scene-slot="news">📋 เล่าข่าว</button>
+          <button type="button" data-scene-slot="camera">📹 กล้องสด</button>
+          <button type="button" data-scene-slot="ad">🎬 โฆษณา</button>
+        </div>
+      </div>
+      <div class="menu-groups"></div>
+      <p class="menu-shortcut">เคล็ดลับ: กด <kbd>Ctrl</kbd> + <kbd>K</kbd> เพื่อเปิดเมนูนี้</p>
+    </section>`;
+
+  const groups = appMenuOverlay.querySelector(".menu-groups");
+  NAV_GROUPS.forEach((group) => {
+    const section = document.createElement("section");
+    section.className = "menu-group";
+    const title = document.createElement("h3");
+    title.textContent = group.title;
+    section.appendChild(title);
+    const links = document.createElement("div");
+    links.className = "menu-links";
+    group.items.forEach(([href, icon, label, description]) => {
+      const link = document.createElement("a");
+      link.className = "menu-item" + (href === currentFile ? " active" : "");
+      link.href = href;
+      if (href === currentFile) link.setAttribute("aria-current", "page");
+      link.innerHTML = `<span class="menu-item-icon" aria-hidden="true">${icon}</span><span><strong>${label}</strong><small>${description}</small></span>`;
+      links.appendChild(link);
+    });
+    section.appendChild(links);
+    groups.appendChild(section);
+  });
+  document.body.appendChild(appMenuOverlay);
+
+  appMenuButton.addEventListener("click", () => setAppMenu(appMenuOverlay.classList.contains("hidden")));
+  appMenuOverlay.querySelector(".menu-close").addEventListener("click", () => setAppMenu(false));
+  appMenuOverlay.addEventListener("click", (event) => {
+    if (event.target === appMenuOverlay) setAppMenu(false);
+  });
+  appMenuOverlay.querySelectorAll("[data-scene-slot]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const slot = button.dataset.sceneSlot;
+      setAppMenu(false);
+      cutTo(slot, `ตัดเข้าฉาก${SLOT_LABEL[slot]}`);
+    });
+  });
+  document.addEventListener("keydown", (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      setAppMenu(appMenuOverlay.classList.contains("hidden"));
+    } else if (event.key === "Escape" && !appMenuOverlay.classList.contains("hidden")) {
+      setAppMenu(false);
+    }
+  });
+}
+
+function setConnectionUi(mode) {
+  if (!el.saveBtn) return;
+  const view = {
+    connecting: ["connecting", "● กำลังเชื่อมต่อ OBS"],
+    ready: ["ready", "● OBS พร้อม · บันทึกอัตโนมัติ"],
+    reconnecting: ["reconnecting", "● OBS หลุด · กำลังเชื่อมต่อใหม่"],
+    offline: ["offline", "● OBS ยังไม่เชื่อมต่อ"],
+  }[mode] || ["offline", "● OBS ยังไม่เชื่อมต่อ"];
+  el.saveBtn.className = `btn-save system-status ${view[0]}`;
+  el.saveBtn.textContent = view[1];
+  el.saveBtn.title = "ข้อมูลการตั้งค่าบันทึกอัตโนมัติ";
+}
+
+function enhanceTopbar() {
+  buildAppMenu();
+  setConnectionUi("connecting");
+}
+
 /* list of callbacks page scripts register to run once OBS is connected & bootstrapped */
 const _readyCallbacks = [];
 function onReady(fn) { state.connected ? fn() : _readyCallbacks.push(fn); }
@@ -81,21 +305,23 @@ function setSetupStatus(msg, kind = "info") {
 function friendlyError(err) {
   const msg = String(err && (err.message || err)) || "Unknown error";
   const code = err && err.code;
-  if (code === 4009 || /authentication/i.test(msg)) return "Authentication failed — wrong password.";
+  if (code === 4009 || /authentication/i.test(msg)) return "รหัสผ่านไม่ถูกต้อง กรุณาตรวจใน OBS > Settings > WebSocket Server Settings";
   if (/failed to connect|connection|ECONN|refused|closed before/i.test(msg))
-    return "Cannot reach OBS. Check IP/Port, OBS running, WebSocket enabled, same network.";
-  return "Connection error: " + msg;
+    return "ติดต่อ OBS ไม่ได้ — ตรวจว่าเปิด OBS และเปิด WebSocket Server แล้ว";
+  return "เชื่อมต่อไม่สำเร็จ: " + msg;
 }
 
 async function connect(silent) {
   const host = el.host.value.trim();
   const port = el.port.value.trim() || "4455";
   const password = el.password.value;
-  if (!host) { if (!silent) setSetupStatus("Please enter the OBS host IP address.", "error"); return; }
+  if (!host) { if (!silent) setSetupStatus("กรุณาใส่ที่อยู่เครื่อง OBS", "error"); return; }
 
   const url = `ws://${host}:${port}`;
   el.connectBtn.disabled = true;
-  setSetupStatus(`Connecting to ${url} …`, "info");
+  el.connectBtn.textContent = "กำลังเชื่อมต่อ…";
+  setConnectionUi("connecting");
+  setSetupStatus(`กำลังติดต่อ OBS ที่ ${host}:${port} …`, "info");
 
   try {
     await obs.connect(url, password || undefined, { eventSubscriptions: EVENT_SUBS, rpcVersion: 1 });
@@ -105,7 +331,8 @@ async function connect(silent) {
     reconnectAttempt = 0;
     showReconnecting(false);
     if (el.remember.checked) saveConn(host, port, password); else clearConn();
-    setSetupStatus("Connected!", "ok");
+    setConnectionUi("ready");
+    setSetupStatus("เชื่อมต่อแล้ว", "ok");
     el.setup.classList.add("hidden");
     el.app.classList.remove("hidden");
     log("Connected to OBS WebSocket");
@@ -113,9 +340,11 @@ async function connect(silent) {
     _readyCallbacks.splice(0).forEach((fn) => fn());
   } catch (err) {
     state.connected = false;
+    setConnectionUi("offline");
     setSetupStatus(friendlyError(err), "error");
   } finally {
     el.connectBtn.disabled = false;
+    el.connectBtn.textContent = "เชื่อมต่อ OBS";
   }
 }
 
@@ -141,12 +370,14 @@ function scheduleReconnect() {
 
 async function tryReconnect() {
   if (state.connected || state.userDisconnected || !state.lastConn) return;
+  setConnectionUi("reconnecting");
   try {
     await obs.connect(state.lastConn.url, state.lastConn.password, {
       eventSubscriptions: EVENT_SUBS, rpcVersion: 1,
     });
     state.connected = true;
     reconnectAttempt = 0;
+    setConnectionUi("ready");
     showReconnecting(false);
     toast("เชื่อมต่อ OBS กลับมาแล้ว");
     log("Reconnected to OBS");
@@ -204,6 +435,7 @@ function registerEvents() {
   obs.on("ConnectionClosed", () => {
     const wasConnected = state.connected;
     state.connected = false;
+    setConnectionUi("reconnecting");
     if (state.userDisconnected) return;
     if (wasConnected) {
       toast("OBS หลุด — กำลังเชื่อมต่อใหม่…", true);
@@ -607,11 +839,12 @@ if (elRefreshOverlay) {
   });
 }
 
-/* ---------------- save button (placeholder) ---------------- */
+/* Settings on every page are already persisted as they change. Keep this
+   familiar top-right control, but make that behaviour explicit rather than
+   suggesting there is a required manual save step. */
 if (el.saveBtn) {
   el.saveBtn.addEventListener("click", () => {
-    toast("บันทึกระบบแล้ว");
-    log("Operator saved system state");
+    toast("ระบบบันทึกการตั้งค่าให้อัตโนมัติอยู่แล้ว");
   });
 }
 
@@ -705,7 +938,12 @@ function connectGfxStream() {
 connectGfxStream();
 
 /* ---------------- init ---------------- */
+enhanceSetup();
+enhanceTopbar();
 el.connectBtn.addEventListener("click", () => connect(false));
+el.password.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") connect(false);
+});
 const savedHost = loadConn();
 if (savedHost) connect(true);
 
